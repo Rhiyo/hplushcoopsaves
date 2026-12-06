@@ -1,0 +1,7 @@
+build/
+dll/winhttp.dll
+dll/menu_patch.h
+dll/proxy_stubs.S
+dll/winhttp.def
+dll/proxy_names.h
+__pycache__/
