@@ -9,8 +9,8 @@ host and friends join with an unmodified game.
 
 ## Features
 
-- Host can save and load in co-op: Esc menu, F5/F9, map-start autosave.
-- **Multiplayer → Load Co-op Match**: pick a co-op save, tweak settings, start the lobby; the save loads once everyone is in.
+- Host can save and load in co-op: Esc menu, **quicksave (F5) and quickload (F9)** (gamepad too), map-start autosave.
+- **Load Co-op Match** in the Multiplayer menu resumes a saved co-op game with friends.
 - Each co-op game gets its own quicksave/autosave slots, so separate games never overwrite each other.
 - Players who leave and rejoin (even on another day) get their weapons, ammo, items, armor, class and morph back.
 - Deathmatch is untouched.
@@ -26,6 +26,15 @@ Download `coop-saves-<version>.zip` from [Releases](../../releases) and copy `wi
 
 You'll see **Load Co-op Match** in the Multiplayer menu. The mod logs to `hexenmod.log` in the game folder.
 To uninstall, delete `winhttp.dll` (and remove the launch option).
+
+## Usage
+
+**Resume a saved co-op game:** Multiplayer → **Load Co-op Match** → pick a save (it lists co-op saves for the current
+game) → adjust settings if you like → **Start Lobby** → wait for friends → **Start Game**. The match starts on the
+saved map and the save loads a moment later.
+
+**During a co-op game (host):** Esc → **Save Game** / **Load Game**, or quicksave **F5** / quickload **F9**. Autosaves
+happen at the start of each map. Co-op saves are listed separately from single-player saves.
 
 ## How it loads
 

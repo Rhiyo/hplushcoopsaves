@@ -7,9 +7,11 @@ the host save and load co-op games.
 What it does
 ------------
 - The host can save and load in co-op: Esc menu (Save Game / Load Game),
-  F5 quicksave, F9 quickload and the map-start autosave.
-- Multiplayer menu -> "Load Co-op Match": pick a co-op save, adjust the
-  settings, start the lobby; once everyone is in, the save is loaded.
+  quicksave (F5) and quickload (F9), and the map-start autosave.
+- Resume a saved co-op game: Multiplayer -> Load Co-op Match -> pick a save
+  -> adjust settings if you like -> Start Lobby -> wait for friends ->
+  Start Game. The match starts on the saved map and the save loads a moment
+  later.
 - Each co-op game keeps its own quicksave/autosave, so games don't overwrite
   each other.
 - Players are remembered: a player who leaves and rejoins (even another day)
