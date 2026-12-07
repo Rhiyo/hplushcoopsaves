@@ -17,21 +17,38 @@ host and friends join with an unmodified game.
 
 ## Install
 
-Download `coop-saves-<version>.zip` from [Releases](../../releases) and copy `winhttp.dll` into the game folder (next to
-`heretic.exe`; Steam → right-click the game → Manage → Browse local files).
+1. Download `coop-saves-<version>.zip` from [Releases](../../releases) and copy `winhttp.dll` into the game folder,
+   next to `heretic.exe`.
+   To find it: Steam → right-click **Heretic + Hexen** → **Manage** → **Browse local files**.
+2. **Linux / Steam Deck only:** tell Proton to use it. Without this step the mod is silently ignored.
+   1. In Steam, right-click **Heretic + Hexen** → **Properties…**
+   2. On the **General** tab, find **Launch Options** and paste:
 
-- **Windows:** nothing else.
-- **Linux / Steam Deck (Proton):** set the game's launch options to `WINEDLLOVERRIDES="winhttp=n,b" %command%`,
-  otherwise Proton uses its built-in `winhttp.dll`.
+      ```
+      WINEDLLOVERRIDES="winhttp=n,b" %command%
+      ```
 
-You'll see **Load Co-op Match** in the Multiplayer menu. The mod logs to `hexenmod.log` in the game folder.
-To uninstall, delete `winhttp.dll` (and remove the launch option).
+      If you already have launch options, put `WINEDLLOVERRIDES="winhttp=n,b"` in front of them and keep a single
+      `%command%`, for example `WINEDLLOVERRIDES="winhttp=n,b" gamemoderun %command%`.
+   3. Close the window and start the game.
+
+   **Windows** needs nothing extra.
+
+**Check it loaded:** the Multiplayer menu shows **Load Co-op Match**, and there is a `hexenmod.log` in the game folder
+with a line from this launch saying `game hooks installed`. No Load Co-op Match and no fresh log means the mod wasn't
+loaded (on Linux: the launch option is missing or mistyped).
+
+**Uninstall:** delete `winhttp.dll` from the game folder (and remove the launch option on Linux).
 
 ## Usage
 
 **Resume a saved co-op game:** Multiplayer → **Load Co-op Match** → pick a save (it lists co-op saves for the current
-game) → adjust settings if you like → **Start Lobby** → wait for friends → **Start Game**. The match starts on the
-saved map and the save loads a moment later.
+game) → adjust settings if you like → **Start Lobby** → wait for friends → **Start Game**. The match starts straight
+in the saved game.
+
+**Loading takes a moment longer than in single player:** after any load the host's screen stays black for a short
+time (about half a second in testing, up to 10 seconds at most) while the other players' games catch up. Nothing in
+the game moves until then, so nobody is attacked while someone is still loading in.
 
 **During a co-op game (host):** Esc → **Save Game** / **Load Game**, or quicksave **F5** / quickload **F9**. Autosaves
 happen at the start of each map. Co-op saves are listed separately from single-player saves.
@@ -54,13 +71,21 @@ happen at the start of each map. Co-op saves are listed separately from single-p
 - Co-op saves are named `mp_<game id>_<name>`. A new match gets a fresh game id, and loading a save adopts its id, so
   quick/auto saves stay per game. New saves are timestamped (the engine's counter resets every session).
 - Match settings and skill are stored in the save header and offered again in Load Co-op Match.
-- Load Co-op Match starts a normal match on the save's map and loads once the host is in the level; loading straight
-  from the lobby crashes the engine.
+- Load Co-op Match starts a normal match on the save's map and loads the save as part of the match start, before the
+  fresh level is shown or sent to anyone (loading straight from the lobby crashes the engine). Joining players need
+  nothing: they are told which level is running the same way as anyone joining a game in progress.
+- After every load the game is held until each connected player's game has the loaded level (their games confirm
+  what they have received), with a 10 second limit. While it is held the host's views are black and other players'
+  inputs are dropped. The game's screen wipe is skipped for local players, because a player can't move while it
+  plays.
 
 **Player identity**
 - Online: the player's PlayFab account id (the game logs in with Steam) — permanent across sessions.
 - LAN: the lobby's per-run connection number isn't an identity, so players are keyed by **player name**.
-- Offline split-screen: by seat. Duplicate identities in one game are told apart by slot order.
+- Split-screen guests: by the name the game gives them (`<host name> (1)`, ...). Duplicate identities in one game
+  are told apart by slot order.
+- The host is not matched by identity: whoever hosts a save gets the save's host character. So a save made online
+  can be continued as a LAN or local match and the other way round.
 
 **Player records** (`<save>.hxp` next to each co-op save)
 - Recorded for every player on save and for a player when they leave, including dead players (the game only wipes gear
@@ -79,9 +104,14 @@ happen at the start of each map. Co-op saves are listed separately from single-p
 
 ## Status
 
-Early release. Tested: host save/load, quicksave/quickload, autosave, Load Co-op Match, in-memory menu.
-Not yet tested with real players: rejoin restores, LAN name matching, split-screen. Bug reports with `hexenmod.log`
-are very welcome.
+Early release, tested on Linux (Proton) only.
+
+- **Tested:** host save/load, quicksave/quickload, autosave, Load Co-op Match, split-screen, and a LAN game between
+  two PCs (the joining PC without the mod, with its own split-screen guest).
+- **Not tested:** online play with a second account, more than three players, a returning online player after the
+  game was restarted, Windows.
+
+Bug reports with `hexenmod.log` are very welcome.
 
 ## Building
 
@@ -89,7 +119,7 @@ Needs `x86_64-w64-mingw32-gcc`, Python 3 and `zip` (no game files):
 
 ```sh
 git clone --recursive https://github.com/Rhiyo/hplushcoopsaves
-make -C dll VERSION=0.0.1 dist   # -> build/coop-saves-0.0.1.zip
+make -C dll VERSION=0.0.2 dist   # -> build/coop-saves-0.0.2.zip
 make -C dll install              # copies winhttp.dll to GAME_DIR (Steam default path)
 ```
 

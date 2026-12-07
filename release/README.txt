@@ -10,8 +10,10 @@ What it does
   quicksave (F5) and quickload (F9), and the map-start autosave.
 - Resume a saved co-op game: Multiplayer -> Load Co-op Match -> pick a save
   -> adjust settings if you like -> Start Lobby -> wait for friends ->
-  Start Game. The match starts on the saved map and the save loads a moment
-  later.
+  Start Game. The match starts straight in the saved game.
+- After any load the host's screen stays black for a moment (about half a
+  second, 10 seconds at most) while the other players' games catch up.
+  Nothing in the game moves until then.
 - Each co-op game keeps its own quicksave/autosave, so games don't overwrite
   each other.
 - Players are remembered: a player who leaves and rejoins (even another day)
@@ -32,9 +34,13 @@ That's it. Start the game normally.
 Install - Linux / Steam Deck (Proton)
 -------------------------------------
 1. Copy winhttp.dll into the game folder as above.
-2. Steam -> Heretic + Hexen -> right-click -> Properties -> Launch Options, enter:
+2. Steam -> Heretic + Hexen -> right-click -> Properties -> General ->
+   Launch Options, enter:
        WINEDLLOVERRIDES="winhttp=n,b" %command%
-   (Without this, Proton uses its own winhttp.dll and the mod doesn't load.)
+   If you already have launch options, put WINEDLLOVERRIDES="winhttp=n,b" in
+   front of them and keep a single %command%.
+   (Without this, Proton uses its own winhttp.dll and the mod is silently
+   ignored.)
 
 Checking it works
 -----------------

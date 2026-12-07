@@ -138,7 +138,6 @@ static void map_key(int *a, int *b)
  *   offline split-screen (local driver): every player has UNID -1; the key adds which seat it is.
  *   LAN (lanLobbyDriver): UNID is a counter (1, 2, 3... in connection order), not an identity, so LAN players are
  *     keyed by their player name instead (user decision). Same name twice in a game: told apart by slot order. */
-#define RVA_MP_MANAGER   0x1334a38 /* kexMultiplayerManager*; +0x110 = lobby driver */
 #define DRV_PLAYERS      0xf0      /* driver vtable: kexArray<shared ptr>* (data at +0, count at +0xc) */
 #define LP_GET_UNID      0x28      /* lobbyPlayer_s vtable: uint64 GetUNID() */
 #define LP_INFO          0x10      /* lobbyPlayer_s: kexTMap<kexStr,kexStr> (size, count, load, buckets) */
@@ -261,7 +260,7 @@ static int capture(gear *e, int s)
     e->died = *(int *)(p + P_STATE) != 0 || *(int *)(p + P_HEALTH) <= 0 || !*(void **)(p + P_MO);
     e->away_saved = 0;
     e->fresh = 0;
-    uint8_t *mo = *(uint8_t **)(p + P_MO);
+    uint8_t *mo = *(int *)(g + G_NOT_IN_LEVEL) == 0 ? *(uint8_t **)(p + P_MO) : NULL; /* no level, no position */
     e->has_pos = mo && !e->died;
     if (e->has_pos) {
         e->x = *(int *)(mo + MO_X);
@@ -351,30 +350,44 @@ static void restore(gear *e, int s)
 
 #define HXP_MAGIC 0x34505848u /* "HXP4" */
 
-static int sidecar_path(const char *id, char *out, size_t n)
+/* Open the sidecar for a save id. The path is wide all the way: the profile folder may not fit the ANSI code page. */
+static FILE *sidecar_open(const char *id, const wchar_t *mode)
 {
+    wchar_t base[MAX_PATH] = L"", path[MAX_PATH * 2], wid[160];
     PWSTR w = NULL;
-    char base[MAX_PATH] = "";
     if (SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_SavedGames, 0, NULL, &w)) && w) {
-        WideCharToMultiByte(CP_UTF8, 0, w, -1, base, sizeof base, NULL, NULL);
+        size_t n = wcslen(w);
+        if (n < MAX_PATH) memcpy(base, w, (n + 1) * sizeof(wchar_t));
         CoTaskMemFree(w);
-    } else {
-        DWORD k = GetEnvironmentVariableA("USERPROFILE", base, sizeof base);
-        if (!k || k >= sizeof base - 16) return 0;
-        strcat(base, "\\Saved Games");
     }
-    for (const char *c = id; *c; c++)
-        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_')) return 0;
-    int r = snprintf(out, n, "%s\\Nightdive Studios\\Heretic\\saves\\%s.hxp", base, id);
-    return r > 0 && (size_t)r < n;
+    if (!base[0]) {
+        DWORD k = GetEnvironmentVariableW(L"USERPROFILE", base, MAX_PATH);
+        if (!k || k >= MAX_PATH - 16) return NULL;
+        wcscat(base, L"\\Saved Games");
+    }
+    size_t i = 0;
+    for (const char *c = id; *c; c++, i++) {
+        if (i + 1 >= sizeof wid / sizeof *wid) return NULL;
+        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_')) return NULL;
+        wid[i] = (wchar_t)*c;
+    }
+    wid[i] = 0;
+    int r = _snwprintf(path, sizeof path / sizeof *path, L"%ls\\Nightdive Studios\\Heretic\\saves\\%ls.hxp", base, wid);
+    if (r <= 0 || (size_t)r >= sizeof path / sizeof *path) return NULL;
+    return _wfopen(path, mode);
+}
+
+/* A record read from disk is only used if everything that later indexes or loops on it is in range. */
+static int gear_sane(const gear *e)
+{
+    return e->nw >= 0 && e->nw <= MAXW && e->na >= 0 && e->na <= MAXA && e->ni >= 0 && e->ni <= MAXI
+        && e->cls >= 0 && e->cls < 16 && e->slot >= -1 && e->slot < MAXSLOTS;
 }
 
 static void table_write(const char *id)
 {
-    char path[MAX_PATH];
-    if (!sidecar_path(id, path, sizeof path)) { hm_log("players: no path for %s", id); return; }
-    FILE *f = fopen(path, "wb");
-    if (!f) { hm_log("players: cannot write %s", path); return; }
+    FILE *f = sidecar_open(id, L"wb");
+    if (!f) { hm_log("players: cannot write the player table for %s", id); return; }
     uint32_t hdr[3] = {HXP_MAGIC, (uint32_t)sizeof(gear), (uint32_t)g_ntab};
     fwrite(hdr, sizeof hdr, 1, f);
     fwrite(g_tab, sizeof(gear), g_ntab, f);
@@ -384,16 +397,21 @@ static void table_write(const char *id)
 static void table_read(const char *id)
 {
     g_ntab = 0;
-    char path[MAX_PATH];
-    if (!sidecar_path(id, path, sizeof path)) return;
-    FILE *f = fopen(path, "rb");
+    FILE *f = sidecar_open(id, L"rb");
     if (!f) { hm_log("players: no player table for %s (older save?)", id); return; }
     uint32_t hdr[3];
     if (fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == HXP_MAGIC && hdr[1] == sizeof(gear) && hdr[2] <= MAXENTRIES)
         g_ntab = (int)fread(g_tab, sizeof(gear), hdr[2], f);
     else
-        hm_log("players: %s has an unknown format, ignored", path);
+        hm_log("players: the player table for %s has an unknown format, ignored", id);
     fclose(f);
+    for (int i = 0; i < g_ntab; i++) {
+        if (!gear_sane(&g_tab[i])) {
+            hm_log("players: the player table for %s is damaged (entry %d), ignored", id, i);
+            g_ntab = 0;
+            break;
+        }
+    }
 }
 
 static void log_table(const char *what)
@@ -435,7 +453,9 @@ static void hk_player_net(uint64_t unid, char joining)
     for (int s = 0; s < maxslots(); s++) {
         if (ingame(s) && unid_of(s) == unid) {
             uint8_t *p = player(s);
-            if (p && !*(void **)(p + P_MO)) { /* level not running: spawn happens at level setup */
+            /* Level not running (the engine's own test), or no body: the spawn happens at level setup. The body
+             * pointer alone isn't enough: a player who left during an intermission leaves a stale one behind. */
+            if (p && (*(int *)(G() + G_NOT_IN_LEVEL) != 0 || !*(void **)(p + P_MO))) {
                 g_spawn_pending[s] = unid;
                 hm_log("players: slot %d will spawn when the level starts", s);
             }
@@ -618,10 +638,26 @@ typedef void (*show_menu_fn)(unsigned slot, const char *menu);
 static show_menu_fn o_show_menu;
 static uint8_t g_held_picker[MAXSLOTS];
 
+/* A Load Co-op Match save has just gone in at match start. The host's game start (FUN_1401f76e0) asks for the
+ * host's class picker right after; the host's class comes from the save. Before the load moved to match start the
+ * picker was held by load_pending(); now the load is already done by then. A host with a recorded identity (LAN,
+ * online) was skipped by the "returning" rule, a host in a local match has none and got the picker (2026-12-07). */
+static DWORD g_match_loaded_at;
+void players_match_loaded(void) { g_match_loaded_at = GetTickCount() | 1; }
+
 static void hk_show_menu(unsigned slot, const char *menu)
 {
+    if (host_hook() && menu) hm_log("players: the game asks for menu '%s' for slot %u", menu, slot);
     if (!host_hook() || slot >= MAXSLOTS || !menu || strcmp(menu, "playerClassMP") != 0) { o_show_menu(slot, menu); return; }
     gear *e = find(pid((int)slot));
+    if (g_match_loaded_at && (int)slot == host_slot()) {
+        DWORD age = GetTickCount() - g_match_loaded_at;
+        g_match_loaded_at = 0;
+        if (age < 15000) {
+            hm_log("players: slot %d is the host of a loaded match, no class picker", slot);
+            return;
+        }
+    }
     if (load_pending()) {
         g_held_picker[slot] = 1;
         hm_log("players: slot %d class picker held until the save is loaded", slot);
@@ -675,6 +711,8 @@ void players_on_saved(const char *save_id)
     log_table(save_id);
 }
 
+static uint64_t g_pending_backup[MAXSLOTS];
+
 void players_before_load(const char *save_id)
 {
     if (!active()) return;
@@ -682,50 +720,111 @@ void players_before_load(const char *save_id)
     g_nbackup = g_ntab;
     table_read(save_id);
     log_table(save_id);
+    memcpy(g_pending_backup, g_spawn_pending, sizeof g_spawn_pending);
     memset(g_spawn_pending, 0, sizeof g_spawn_pending);
     g_loading = 1;
 }
 
+static void after_load(const char *save_id, int ok);
+
+/* The work after a load calls engine functions (position check, spawn, remove) that act on the engine's "current"
+ * game instance. With split-screen the loader can return with a guest's instance current, which has no level:
+ * the position check crashed there (2026-12-07, null subsector in FUN_1403c4e90). So the host's instance is made
+ * current for the duration, the way the engine switches instances itself (pointer + index), and put back. */
 void players_after_load(const char *save_id, int ok)
+{
+    uint8_t **cur = (uint8_t **)AT(RVA_CUR_GAME_PTR);
+    unsigned *idx = (unsigned *)AT(RVA_CUR_GAME_IDX);
+    uint8_t *was = *cur;
+    unsigned was_idx = *idx;
+    if (g_loading && was != game0())
+        hm_log("players: after the load the engine's current instance was %u, not the host's; switched for the fix-ups", was_idx);
+    *cur = game0();
+    *idx = 0;
+    after_load(save_id, ok);
+    *cur = was;
+    *idx = was_idx;
+}
+
+static void after_load(const char *save_id, int ok)
 {
     if (!g_loading) return;
     g_loading = 0;
     if (!ok) {
         memcpy(g_tab, g_backup, sizeof g_tab);
         g_ntab = g_nbackup;
+        memcpy(g_spawn_pending, g_pending_backup, sizeof g_spawn_pending); /* nothing was loaded: as before */
         for (int s = 0; s < MAXSLOTS; s++) if (g_held_picker[s]) { g_held_picker[s] = 0; o_show_menu((unsigned)s, "playerClassMP"); }
         return;
     }
     (void)save_id;
-    /* slots restored from the save but now held by a different player: give them their own gear */
-    for (int s = 0; s < maxslots(); s++) {
+    /* The host's own character is whatever the save holds for the host. The host's identity can differ from when
+     * the save was made (online it is their account, on LAN their player name), and the save lives on the host's
+     * machine, so the host is not matched by identity: the saved host record simply becomes theirs. Without this
+     * a save made online and loaded as a LAN match (or the reverse) reset the host to starting gear (seen
+     * 2026-12-07). Other players are still matched by identity. */
+    {
+        int hs = host_slot();
+        uint64_t hu = hs >= 0 && hs < MAXSLOTS && ingame(hs) ? pid(hs) : 0;
+        gear *ho = hu ? saved_owner(hs) : NULL;
+        if (ho && ho->unid != hu) {
+            gear *stale = find(hu); /* an older record under the host's current identity: superseded */
+            hm_log("players: host slot %d: the save's host record (unid %llu) is now unid %llu%s", hs,
+                   (unsigned long long)ho->unid, (unsigned long long)hu, stale ? " (older record replaced)" : "");
+            if (stale) {
+                int si = (int)(stale - g_tab), hi = (int)(ho - g_tab);
+                memmove(&g_tab[si], &g_tab[si + 1], (size_t)(g_ntab - si - 1) * sizeof g_tab[0]);
+                g_ntab--;
+                if (hi > si) hi--;
+                ho = &g_tab[hi];
+            }
+            ho->unid = hu;
+        }
+    }
+    /* Slots restored from the save but now held by a different player: give them their own gear.
+     * Two passes: first take out every such body, then place the players, so that a player whose saved spot is
+     * under another mismatched body (two players who swapped slots) still finds it free. */
+    uint8_t fix[MAXSLOTS] = {0};
+    for (int s = 0; s < maxslots() && s < MAXSLOTS; s++) {
         uint64_t u = pid(s);
         if (!ingame(s) || !u) continue;
         gear *owner = saved_owner(s);
         if (!owner || owner->unid == u) continue; /* spawned by the loader (handled) or their own save state */
-        gear *mine = find(u);
         uint8_t *p = player(s);
         uint8_t *mo = p ? *(uint8_t **)(p + P_MO) : NULL;
         if (!p || !mo || *(uint8_t **)(mo + MO_PLAYER) != p) {
             hm_log("players: slot %d held unid %llu's save but has no body, left as loaded", s, (unsigned long long)owner->unid);
             continue;
         }
-        /* the body and state in this slot are the other player's: replace them with this player's own */
+        /* the body and state in this slot are the other player's */
         *(void **)(mo + MO_PLAYER) = NULL;
         *(void **)(p + P_MO) = NULL;
         ((void (*)(void *))AT(RVA_REMOVE_MOBJ))(mo);
-        if (mine && mine->valid) {
+        fix[s] = 1;
+    }
+    for (int s = 0; s < maxslots() && s < MAXSLOTS; s++) {
+        if (!fix[s]) continue;
+        uint64_t u = pid(s);
+        gear *owner = saved_owner(s);
+        gear *mine = find(u);
+        uint8_t *p = player(s);
+        if (mine && mine->valid && !mine->fresh) {
             *(int *)(p + P_CLASS) = mine->cls;
             (*(int32_t **)(G() + G_SLOTCLASS))[s] = mine->cls;
             restore(mine, s);
-        } else { /* new player: starting gear, the way a joiner gets it */
+        } else { /* new player, or pistol start since they left: starting gear, not the other player's state */
             ((void (*)(void *, char))AT(RVA_RESET_PLAYER))(p, 1);
+            if (mine && mine->valid) {
+                *(int *)(p + P_CLASS) = mine->cls;
+                (*(int32_t **)(G() + G_SLOTCLASS))[s] = mine->cls;
+            }
             *(int *)(p + P_STATE) = 2;
         }
-        hm_log("players: slot %d held unid %llu's save; gave it to unid %llu (%s)", s, (unsigned long long)owner->unid,
-               (unsigned long long)u, !mine ? "new player" : !mine->valid ? "nothing recorded" : "own gear");
+        hm_log("players: slot %d held unid %llu's save; gave it to unid %llu (%s)", s,
+               (unsigned long long)(owner ? owner->unid : 0), (unsigned long long)u,
+               !mine ? "new player" : !mine->valid ? "nothing recorded" : mine->fresh ? "starting gear" : "own gear");
         place((unsigned)s, mine && mine->valid ? mine : NULL);
-        if (mine && mine->valid) remorph((unsigned)s, mine);
+        if (mine && mine->valid && !mine->fresh) remorph((unsigned)s, mine);
     }
     /* from here on "present" means "in the game now": players who were in the save but are not connected count
      * as absent (level-end rules apply to their record; they are placed by the usual rules when they join) */

@@ -67,8 +67,10 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         DisableThreadLibraryCalls(inst);
         char logpath[MAX_PATH];
         self_dir(logpath, MAX_PATH);
-        lstrcatA(logpath, "hexenmod.log");
-        g_log = fopen(logpath, "w");
+        if (lstrlenA(logpath) + sizeof "hexenmod.log" <= MAX_PATH) { /* else: no log, the mod still runs */
+            lstrcatA(logpath, "hexenmod.log");
+            g_log = fopen(logpath, "w");
+        }
         HMODULE exe = GetModuleHandleA(NULL);
         char exepath[MAX_PATH];
         GetModuleFileNameA(exe, exepath, MAX_PATH);
