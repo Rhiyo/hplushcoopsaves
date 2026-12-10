@@ -69,3 +69,4 @@ Notes
   Studios, id Software or Raven Software.
 - MIT licensed (LICENSE.txt). Uses MinHook (BSD license, LICENSE-MinHook.txt).
 - Source and issues: https://github.com/Rhiyo/hplushcoopsaves
+- Nexus Mods: https://www.nexusmods.com/heretichexen/mods/2

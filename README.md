@@ -17,7 +17,8 @@ host and friends join with an unmodified game.
 
 ## Install
 
-1. Download `coop-saves-<version>.zip` from [Releases](../../releases) and copy `winhttp.dll` into the game folder,
+1. Download `coop-saves-<version>.zip` from [Releases](../../releases) or
+   [Nexus Mods](https://www.nexusmods.com/heretichexen/mods/2) and copy `winhttp.dll` into the game folder,
    next to `heretic.exe`.
    To find it: Steam → right-click **Heretic + Hexen** → **Manage** → **Browse local files**.
 2. **Linux / Steam Deck only:** tell Proton to use it. Without this step the mod is silently ignored.
